@@ -1,0 +1,75 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://admin:secretpassword@postgres_db:5432/memory_db
+      - CHROMA_HOST=chroma_db
+      - CHROMA_PORT=8000
+      - REDIS_URL=redis://redis_db:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    volumes:
+      - .:/code  # <--- This links your Windows folder to the container!
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      - postgres_db
+      - chroma_db
+      - redis_db
+    networks:
+      - memory_network
+
+  postgres_db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=secretpassword
+      - POSTGRES_DB=memory_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - memory_network
+
+  chroma_db:
+    image: chromadb/chroma:0.5.5
+    environment:
+      - ANONYMIZED_TELEMETRY=False
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    networks:
+      - memory_network
+
+  redis_db:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - memory_network
+
+  celery_worker:
+    build: .
+    command: celery -A app.core.extractor.celery_app worker --loglevel=info
+    environment:
+      - REDIS_URL=redis://redis_db:6379/0
+      - CHROMA_HOST=chroma_db
+      - CHROMA_PORT=8000
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    depends_on:
+      - redis_db
+      - chroma_db
+    volumes:
+      - .:/code
+    networks:
+      - memory_network
+
+volumes:
+  postgres_data:
+  chroma_data:
+
+networks:
+  memory_network:
+    driver: bridge
